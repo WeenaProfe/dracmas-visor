@@ -32,7 +32,7 @@
         t = document.createElement('div');
         t.dataset.id = r.id;
         t.style.cssText = 'background:var(--parchment3); border:3px solid var(--gold); border-radius:14px; padding:14px; margin-bottom:14px;';
-        t.innerHTML = '<div style="font-weight:700;" class="dv-titulo"></div><div class="dv-enunciado" style="white-space:pre-wrap; margin:6px 0;"></div><div class="dv-queda" style="font-size:13px; color:var(--ink-soft);"></div><div class="dv-zona" style="margin-top:8px;"></div>';
+        t.innerHTML = '<div style="font-weight:700;" class="dv-titulo"></div><div class="dv-enunciado" style="white-space:pre-wrap; margin:10px 0; font-size:20px; line-height:2;"></div><div class="dv-queda" style="font-size:13px; color:var(--ink-soft);"></div><div class="dv-zona" style="margin-top:8px;"></div>';
         caja.appendChild(t);
         mias[r.id] = undefined;
         oyentes.push(db.collection('respuestas').doc(r.id + '_' + codigo).onSnapshot(
@@ -41,7 +41,7 @@
         ));
       }
       t.querySelector('.dv-titulo').textContent = '🧩 ' + r.titulo + ' · premio Ð' + r.premio;
-      t.querySelector('.dv-enunciado').textContent = r.enunciado;
+      pintarFormulas(t.querySelector('.dv-enunciado'), r.enunciado);
       t.querySelector('.dv-queda').textContent = '⏳ ' + queda(r.cierra);
     });
   }
@@ -54,7 +54,11 @@
     if(mia){
       const aviso = document.createElement('div');
       aviso.style.cssText = 'white-space:pre-wrap; font-weight:600;';
-      aviso.textContent = (mia.premiado ? '🏆 ¡Desafío superado!' : '📨 Respuesta enviada. Ahora te toca resolverlo en la pizarra.') + '\n' + mia.respuesta;
+      aviso.textContent = mia.premiado ? '🏆 ¡Desafío superado!' : '📨 Respuesta enviada. Ahora te toca resolverlo en la pizarra.';
+      const suya = document.createElement('div');
+      suya.style.cssText = 'font-size:20px; margin-top:6px;';
+      pintarFormulas(suya, mia.respuesta);
+      aviso.appendChild(suya);
       zona.appendChild(aviso);
       return;
     }
@@ -63,13 +67,13 @@
       texto = document.createElement('div');
       r.opciones.forEach(o => {
         const fila = document.createElement('label');
-        fila.style.cssText = 'display:flex; gap:8px; align-items:center; padding:8px; border:1px solid var(--gold); border-radius:8px; margin-bottom:6px; cursor:pointer;';
+        fila.style.cssText = 'display:flex; gap:12px; align-items:center; padding:14px 12px; border:2px solid var(--gold); border-radius:10px; margin-bottom:8px; cursor:pointer; font-size:20px;';
         const marca = document.createElement('input');
         marca.type = 'radio';
         marca.name = 'alt-' + r.id;
         marca.value = o;
         const nombre = document.createElement('span');
-        nombre.textContent = o;
+        pintarFormulas(nombre, o);
         fila.append(marca, nombre);
         texto.appendChild(fila);
       });
