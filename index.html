@@ -204,6 +204,7 @@ const TITLES = [
   { min:25,  label:'Matemático Junior',  icon:'📘' },
   { min:60,  label:'Sabio Matemático',   icon:'🧠' },
   { min:120, label:'Leyenda Matemática', icon:'👑' },
+  { min:200, label:'Filósofo', icon:'🏛️' },
 ];
 function titleFor(total){
   let current = TITLES[0], next = TITLES[1] || null;
@@ -465,5 +466,6 @@ db.collection('reglas').onSnapshot(foto => {
     </div>`).join('');
 }, () => {}); // si no se puede leer, queda la infografía</script>
 
+<script src="avisos.js"></script>
 </body>
 </html>
