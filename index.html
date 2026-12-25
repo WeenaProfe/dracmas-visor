@@ -176,8 +176,9 @@
 
   <div id="searchView">
     <div class="search-box">
-      <label>Escribe tu nombre</label>
-      <input type="text" id="searchInput" placeholder="Ej: Javiera Soto" autocomplete="off">
+      <label>Escribe tu código personal</label>
+      <input type="text" id="codeInput" placeholder="Ej: K7P3MQ9A" autocomplete="off" autocapitalize="characters" maxlength="12">
+      <button class="guia-toggle-btn" style="margin:10px 0 0" onclick="openStudent()">Ver mi progreso</button>
     </div>
     <div id="searchResults"></div>
   </div>
@@ -185,33 +186,14 @@
   <div id="cardView" style="display:none;"></div>
 </main>
 
+<script src="https://www.gstatic.com/firebasejs/12.10.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
 <script>
-const SUPABASE_URL = "https://bynmeokpnilczhknmhht.supabase.co/rest/v1";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ5bm1lb2twbmlsY3poa25taGh0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNzg1MzEsImV4cCI6MjExMjg1NDUzMX0.arkvswFfpJyhnRBfhYjkXg43U5IOf9dzNaHhlrCaZTk";
-const sbHeaders = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY };
-
-/* Esta página es 100% de solo lectura: en todo este archivo no existe ni un solo
-   POST, PATCH o DELETE hacia Supabase — solo GET. No hay PIN ni botones de edición. */
-async function sbGet(path){
-  const res = await fetch(SUPABASE_URL + path, { headers: sbHeaders, cache: 'no-store' });
-  if(!res.ok) throw new Error('(' + res.status + ')');
-  return res.json();
-}
-// Trae TODAS las filas por tandas — imprescindible porque movements puede tener miles de filas.
-async function sbGetAll(path){
-  let all = [];
-  let offset = 0;
-  const pageSize = 1000;
-  while(true){
-    const sep = path.includes('?') ? '&' : '?';
-    const page = await sbGet(path + sep + 'limit=' + pageSize + '&offset=' + offset);
-    if(!page || page.length === 0) break;
-    all = all.concat(page);
-    if(page.length < pageSize) break;
-    offset += pageSize;
-  }
-  return all;
-}
+/* Esta página es 100% de solo lectura: no contiene ninguna escritura, y las reglas de la base
+   de datos solo permiten abrir una ficha a quien tiene su código. */
+firebase.initializeApp(FIREBASE_CONFIG);
+const db = firebase.firestore();
 
 const CARD_NAMES = [
   'Pitágoras','Fibonacci','Tales de Mileto','René Descartes','Al-Khwarizmi','Sophie Germain',
@@ -246,68 +228,46 @@ function extractCardName(motivo){
   return null;
 }
 
-let allStudents = [];
 let allMovements = [];
 let activeStudentId = null;
-let autoRefreshTimer = null;
+let dejarDeEscuchar = null;
 
-async function loadStudents(){
-  allStudents = await sbGetAll('/students?select=id,nombre,curso&order=nombre.asc');
-}
-
-function renderSearch(){
-  const q = document.getElementById('searchInput').value.trim().toLowerCase();
-  const resultsDiv = document.getElementById('searchResults');
-  if(!q){ resultsDiv.innerHTML = ''; return; }
-  const matches = allStudents.filter(s => s.nombre.toLowerCase().includes(q)).slice(0, 15);
-  if(matches.length === 0){
-    resultsDiv.innerHTML = '<div class="empty-msg">No encontré a nadie con ese nombre. Revisa cómo lo escribiste.</div>';
-    return;
-  }
-  resultsDiv.innerHTML = '<div class="results-list">' + matches.map(s => `
-    <div class="result-row" onclick="openStudent('${s.id}')">
-      <span>${escapeHtml(s.nombre)}</span>
-      <span class="result-course-tag">${escapeHtml(s.curso)}</span>
-    </div>
-  `).join('') + '</div>';
-}
-
-async function openStudent(id){
-  activeStudentId = id;
+/* El código personal es el nombre de la ficha: solo se puede abrir esa, nunca listar las demás. */
+function openStudent(){
+  const code = document.getElementById('codeInput').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if(!code) return;
+  goBack();
   document.getElementById('searchView').style.display = 'none';
   document.getElementById('cardView').style.display = 'block';
   document.getElementById('cardView').innerHTML = '<div class="loading">Cargando…</div>';
-  await refreshCard();
-  clearInterval(autoRefreshTimer);
-  autoRefreshTimer = setInterval(refreshCard, 15000);
+  dejarDeEscuchar = db.collection('fichas').doc(code).onSnapshot(
+    foto => {
+      if(!foto.exists){
+        if(foto.metadata.fromCache) return refreshError('No se pudo conectar para traer los datos. Revisa tu conexión e intenta de nuevo.');
+        return refreshError('Ese código no existe. Revisa que esté bien escrito.');
+      }
+      activeStudentId = code;
+      refreshCard(foto.data());
+    },
+    () => refreshError('No se pudo conectar para traer los datos. Revisa tu conexión e intenta de nuevo.')
+  );
 }
 
 function goBack(){
   activeStudentId = null;
-  clearInterval(autoRefreshTimer);
+  allMovements = [];
+  if(dejarDeEscuchar){ dejarDeEscuchar(); dejarDeEscuchar = null; }
   document.getElementById('cardView').style.display = 'none';
   document.getElementById('searchView').style.display = 'block';
 }
 
-async function refreshCard(){
-  let student;
-  try{
-    student = await sbGet('/students?id=eq.' + activeStudentId + '&select=id,nombre,curso');
-    student = student && student[0];
-    allMovements = await sbGetAll('/movements?student_id=eq.' + activeStudentId + '&select=*&order=created_at.asc');
-  }catch(e){
-    document.getElementById('cardView').innerHTML =
-      '<span class="back-link" onclick="goBack()">‹ Volver a buscar</span>' +
-      '<div class="empty-msg">No se pudo conectar para traer los datos. Revisa tu conexión e intenta de nuevo.</div>';
-    return;
-  }
-  if(!student){
-    document.getElementById('cardView').innerHTML =
-      '<span class="back-link" onclick="goBack()">‹ Volver a buscar</span>' +
-      '<div class="empty-msg">No encontré a este estudiante.</div>';
-    return;
-  }
+function refreshError(mensaje){
+  document.getElementById('cardView').innerHTML =
+    '<span class="back-link" onclick="goBack()">‹ Volver</span><div class="empty-msg">' + mensaje + '</div>';
+}
 
+function refreshCard(student){
+  allMovements = (student.movimientos || []).slice().sort((a,b) => a.created_at.localeCompare(b.created_at));
   const balance = allMovements.reduce((sum,m) => sum + m.monto, 0);
   const totalGanado = allMovements.filter(m => m.monto > 0).reduce((sum,m) => sum + m.monto, 0);
   const { current, next } = titleFor(totalGanado);
@@ -354,7 +314,7 @@ async function refreshCard(){
   }).join('');
 
   document.getElementById('cardView').innerHTML = `
-    <span class="back-link" onclick="goBack()">‹ Buscar otro nombre</span>
+    <span class="back-link" onclick="goBack()">‹ Salir</span>
     <div class="card">
       <div class="card-name">${escapeHtml(student.nombre)}</div>
       <div class="card-course">${escapeHtml(student.curso)}</div>
@@ -382,7 +342,7 @@ async function refreshCard(){
         ? '<div class="ledger-empty">Todavía no hay movimientos.</div>'
         : '<table class="ledger"><tr><th>Fecha</th><th>Motivo</th><th>Monto</th></tr>'+rowsHtml+'</table>'}
 
-      <div class="refresh-note">Esta página se actualiza sola cada 15 segundos.</div>
+      <div class="refresh-note">Los cambios aparecen solos.</div>
     </div>
   `;
 }
@@ -476,16 +436,7 @@ function toggleCatalogo(){
   btn.textContent = showing ? '🃏 Catálogo de cartas' : '🃏 Ocultar';
 }
 
-document.getElementById('searchInput').addEventListener('input', renderSearch);
-
-(async function init(){
-  try{
-    await loadStudents();
-  }catch(e){
-    document.getElementById('searchResults').innerHTML =
-      '<div class="empty-msg">No se pudo conectar. Revisa tu conexión a internet e intenta de nuevo.</div>';
-  }
-})();
+document.getElementById('codeInput').addEventListener('keydown', e => { if(e.key === 'Enter') openStudent(); });
 </script>
 
 </body>
